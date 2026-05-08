@@ -104,6 +104,12 @@ html, body { height: 100%; width: 100%; font-family: "Sora", system-ui, sans-ser
 
 /* INPUT FOOTER */
 .ksx-input { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 14px; border-top: 1px solid #ddd7cd; background: #f4f1eb; flex-wrap: wrap; }
+.ksx-context-bar { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #ebfbf6; border: 1px solid #bdded4; border-radius: 8px; color: #165346; font-size: 11px; margin-bottom: 6px; }
+.ksx-context-bar.hidden { display: none; }
+.ksx-context-bar strong { font-weight: 800; }
+.ksx-context-bar button { background: none; border: none; font-size: 14px; font-weight: 800; color: #278f7d; cursor: pointer; padding: 0 4px; }
+.ksx-context-bar button:hover { color: #165346; }
+.msg-context-hint { font-size: 10px; color: #8a94a3; margin-top: 4px; font-style: italic; }
 .ksx-mode-bar { flex: 0 0 100%; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .ksx-mode-pill { position: relative; display: inline-block; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .ksx-mode-pill input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }

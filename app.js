@@ -10,14 +10,14 @@
         SECRET_HEADER: 'x-keen-bot-secret', // CORRECT header name
         USER_EMAIL: 'nivetha.s@keenstack.com',
         SOURCE: 'teams_tab',
-        STORAGE_KEYS: { secret: 'ks_secret', history: 'ks_history', session: 'ks_session' },
+        STORAGE_KEYS: { secret: 'ks_secret', history: 'ks_history', session: 'ks_session', lastRecord: 'ks_last_record' },
     };
 
     const state = {
         sessionId: null, conversationId: null, messages: [],
         planningMode: false, notifyEnabled: false, polling: false,
         currentPendingPlan: null, history: [], teamsMode: false,
-        notifiedConversations: new Set(),
+        notifiedConversations: new Set(), lastRecord: null,
     };
 
     const $ = (s) => document.querySelector(s);
@@ -27,7 +27,8 @@
         ['chatArea','messagesContainer','welcomeScreen','typingIndicator','messageInput',
          'sendBtn','planningModeToggle','notifyToggle','connectionStatus','historyDrawer',
          'historyList','historyToggleBtn','historyCloseBtn','newChatBtn','clearHistoryBtn',
-         'overlay','toastContainer','secretModal','secretInput','secretSaveBtn','settingsBtn'
+         'overlay','toastContainer','secretModal','secretInput','secretSaveBtn','settingsBtn',
+         'contextBar','contextRecord','clearContextBtn'
         ].forEach(id => { dom[id] = $('#' + id); });
     }
 
@@ -68,6 +69,7 @@
         initSession();
         checkSecret();
         loadHistory();
+        loadContext();
         bindEvents();
         initTeams();
         renderHistory();
@@ -87,6 +89,7 @@
         dom.secretSaveBtn.addEventListener('click', saveSecret);
         dom.secretInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSecret(); });
         dom.settingsBtn.addEventListener('click', resetSecret);
+        dom.clearContextBtn.addEventListener('click', clearRecordContext);
         document.querySelectorAll('.chip').forEach(c => { c.addEventListener('click', () => { dom.messageInput.value = c.dataset.message; handleInputChange(); handleSend(); }); });
     }
 
@@ -109,6 +112,63 @@
         return 'APPROVED PLANNING EXECUTION REQUEST:\nThe user approved the generated plan/details and clicked EXECUTE.\nExecute the task using the approved details below.\nDo not ask for an incident number unless the approved task is specifically an incident update.\nIf this is a change request, create the change request using the draft change details below.\n\nOriginal user request:\n' + originalReq + '\n\nApproved generated plan/details:\n' + planText;
     }
 
+    // CONTEXT HANDLING
+    function loadContext() {
+        try { state.lastRecord = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEYS.lastRecord)) || null; } catch(e) { state.lastRecord = null; }
+        updateContextBar();
+    }
+    function updateContextBar() {
+        if (state.lastRecord) {
+            dom.contextBar.classList.remove('hidden');
+            dom.contextRecord.textContent = state.lastRecord.number;
+        } else {
+            dom.contextBar.classList.add('hidden');
+        }
+    }
+    function clearRecordContext() {
+        state.lastRecord = null;
+        localStorage.removeItem(CONFIG.STORAGE_KEYS.lastRecord);
+        updateContextBar();
+    }
+    function extractRecordContextFromResponse(text) {
+        if (!text) return;
+        const matches = [...text.matchAll(/(INC|CHG)\d{7,}/g)];
+        if (matches.length > 0) {
+            const match = matches[matches.length - 1][0];
+            state.lastRecord = {
+                type: match.startsWith('INC') ? 'incident' : 'change request',
+                number: match,
+                timestamp: Date.now()
+            };
+            localStorage.setItem(CONFIG.STORAGE_KEYS.lastRecord, JSON.stringify(state.lastRecord));
+            updateContextBar();
+        }
+    }
+    function hasRecordNumber(text) { return /(INC|CHG)\d{7,}/i.test(text); }
+    function isFollowUpWriteRequest(text) {
+        const lower = text.toLowerCase();
+        return ['update', 'set', 'change ', 'add work note', 'assign', 'resolve', 'close'].some(kw => lower.includes(kw));
+    }
+    function contextualizeUserMessage(text) {
+        if (hasRecordNumber(text)) return { text, rewritten: false };
+        if (!state.lastRecord) return { text, rewritten: false };
+        if (!isFollowUpWriteRequest(text)) return { text, rewritten: false };
+
+        const num = state.lastRecord.number;
+        const t = state.lastRecord.type;
+        let newText = `Update ${t} ${num}. `;
+
+        if (t === 'incident') {
+            if (/urgency|impact|priority/i.test(text)) newText += `Set ${text.replace(/^(set|update|change)\s+/i, '')}`;
+            else if (/work note|note/i.test(text)) newText += `Add work note: ` + text.replace(/^(add\s*work\s*note|add\s*note|work\s*note)\s*(:|-)?\s*/i, "");
+            else if (/assign/i.test(text)) newText += `Assign ` + text.replace(/^assign\s*/i, "");
+            else newText += text;
+        } else {
+            newText += text;
+        }
+        return { text: newText, rewritten: true };
+    }
+
     // SEND
     async function handleSend() {
         let text = dom.messageInput.value.trim();
@@ -117,13 +177,15 @@
         // Clear pending plan on new normal message
         state.currentPendingPlan = null;
 
-        addMessage('user', text);
+        const ctx = contextualizeUserMessage(text);
+        addMessage('user', text, { contextHint: ctx.rewritten ? `Sent with context: ${state.lastRecord.number}` : null });
+        
         dom.messageInput.value = ''; dom.messageInput.style.height = 'auto'; dom.sendBtn.disabled = true;
         hideWelcome(); showTyping(true);
 
         // Wrap with planning instructions if planning mode ON and not read-only
-        let apiMessage = text;
-        if (state.planningMode && !isReadOnly(text)) { apiMessage = wrapPlanningMessage(text); }
+        let apiMessage = ctx.text;
+        if (state.planningMode && !isReadOnly(ctx.text)) { apiMessage = wrapPlanningMessage(ctx.text); }
 
         setStatus('processing', 'Sending...');
 
@@ -132,7 +194,7 @@
             const res = await apiPost('/message', body);
             if (res && res.result && res.result.conversation_id) {
                 state.conversationId = res.result.conversation_id;
-                startPolling(text); // Pass original text to startPolling
+                startPolling(ctx.text); // Pass contextual text to startPolling
             } else { throw new Error('No conversation_id returned'); }
         } catch (err) { showTyping(false); addMessage('agent', '⚠️ Failed to send.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); }
     }
@@ -182,6 +244,8 @@
         const toolCalls = parseToolCalls(d.tool_calls, parsed);
         const metrics = buildMetrics(d, parsed);
         const showExec = isActionablePlan(text);
+
+        extractRecordContextFromResponse(text);
 
         if (showExec) {
             state.currentPendingPlan = {
@@ -268,6 +332,12 @@
             body.appendChild(btn);
         }
 
+        // Context Hint
+        if (msg.contextHint) {
+            const ch = document.createElement('div'); ch.className = 'msg-context-hint'; ch.textContent = msg.contextHint;
+            body.appendChild(ch);
+        }
+
         // Timestamp
         const meta = document.createElement('div'); meta.className = 'msg-meta'; meta.textContent = formatTime(msg.time);
         body.appendChild(meta);
@@ -346,6 +416,7 @@
         localStorage.setItem(CONFIG.STORAGE_KEYS.session, state.sessionId);
         state.messages = []; 
         state.currentPendingPlan = null; 
+        clearRecordContext();
         dom.messagesContainer.innerHTML = ''; 
         if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; 
         toggleDrawer(false); 
