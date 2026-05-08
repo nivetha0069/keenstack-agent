@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KeenStack AI Agent</title>
-    <meta name="description" content="AI-powered ServiceNow operations agent">
+    <meta name="description" content="AI-powered ServiceNow operations agent — Teams tab frontend">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="https://res.cdn.office.net/teams-js/2.0.0/js/MicrosoftTeams.min.js"></script>
 </head>
@@ -15,12 +15,7 @@
     <!-- SECRET SETUP MODAL -->
     <div id="secretModal" class="modal-overlay">
         <div class="modal-card">
-            <div class="modal-logo">
-                <svg width="40" height="40" viewBox="0 0 100 100" fill="none">
-                    <polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="none" stroke="#c8cdd6" stroke-width="2"/>
-                    <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </div>
+            <div class="modal-logo"><img src="keenstack_ai_logo.svg" alt="KeenStack AI" width="52" height="52"></div>
             <h2>KeenStack AI Agent Setup</h2>
             <p>Paste the POC shared secret to connect to ServiceNow.</p>
             <input type="password" id="secretInput" class="modal-input" placeholder="Paste POC shared secret..." autocomplete="off">
@@ -30,94 +25,97 @@
     </div>
 
     <!-- HISTORY DRAWER -->
-    <aside id="historyDrawer" class="history-drawer">
-        <div class="history-header">
-            <h2>History</h2>
-            <button id="historyCloseBtn" class="icon-btn" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <aside id="historyDrawer" class="ksx-history">
+        <div class="ksx-history-head">
+            <div>
+                <div class="ksx-eyebrow">Workspace</div>
+                <h2>History</h2>
+            </div>
+            <button type="button" id="historyCloseBtn" class="ksx-close" title="Close history">&times;</button>
         </div>
-        <div id="historyList" class="history-list"></div>
-        <button id="clearHistoryBtn" class="clear-history-btn">Clear All History</button>
-        <button id="newChatBtn" class="new-chat-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> New Chat</button>
+        <button type="button" id="newChatBtn" class="ksx-new-chat">New chat</button>
+        <div id="historyList" class="ksx-history-list"></div>
+        <button type="button" id="clearHistoryBtn" class="ksx-clear-history">Clear all history</button>
     </aside>
     <div id="overlay" class="overlay"></div>
 
     <!-- MAIN APP -->
-    <main class="app-container">
-        <!-- HEADER -->
-        <header class="app-header">
-            <div class="header-left">
-                <button id="historyToggleBtn" class="icon-btn" aria-label="History"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-                <div class="header-brand">
-                    <svg class="brand-logo" width="36" height="36" viewBox="0 0 100 100" fill="none">
-                        <polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="none" stroke="#c8cdd6" stroke-width="2"/>
-                        <polygon points="50,10 86,31 86,69 50,90 14,69 14,31" fill="none" stroke="#d8dce4" stroke-width="1.5"/>
-                        <polygon points="50,18 79,35 79,65 50,82 21,65 21,35" fill="none" stroke="#e2e6ec" stroke-width="1.2"/>
-                        <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                    <div class="brand-text">
-                        <span class="brand-label">KEENSTACK AI</span>
+    <div class="ksx-app">
+        <main class="ksx-main">
+            <!-- HEADER -->
+            <header class="ksx-header">
+                <div class="ksx-brand">
+                    <button type="button" id="historyToggleBtn" class="ksx-hamburger" title="Toggle history">
+                        <span></span><span></span><span></span>
+                    </button>
+                    <div class="ksx-logo"><img src="keenstack_ai_logo.svg" alt="KeenStack AI"></div>
+                    <div class="ksx-title">
+                        <div>KeenStack AI</div>
                         <h1>ServiceNow Operations Agent</h1>
                     </div>
                 </div>
-            </div>
-            <div class="header-right">
-                <div class="status-pill"><span class="status-dot green"></span><span>NowLLM</span></div>
-                <div id="connectionStatus" class="status-pill"><span class="status-dot green"></span><span class="status-text">Online</span></div>
-                <button id="settingsBtn" class="icon-btn" aria-label="Settings" title="Reset secret"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-            </div>
-        </header>
+                <div class="ksx-top-right">
+                    <div class="ksx-engine"><span></span>NowLLM</div>
+                    <div id="connectionStatus" class="ksx-online"><span class="status-dot green"></span><span class="status-text">Online</span></div>
+                    <button type="button" id="settingsBtn" class="ksx-settings-btn" title="Reset secret">⚙</button>
+                </div>
+            </header>
 
-        <!-- AGENT TASK CENTER CARD -->
-        <div id="taskCenter" class="task-center">
-            <div class="task-center-header">
-                <span class="task-center-title">Agent Task Center</span>
-                <span id="taskStatus" class="task-status ready">Ready</span>
-            </div>
-            <div class="task-center-body">
-                <div class="task-field"><span class="task-label">Mode</span><span id="taskMode" class="task-value">Normal</span></div>
-                <div class="task-field"><span class="task-label">Record</span><span id="taskRecord" class="task-value">—</span></div>
-                <div class="task-field"><span class="task-label">Time</span><span id="taskTime" class="task-value">—</span></div>
-                <div class="task-field"><span class="task-label">Tools</span><span id="taskTools" class="task-value">—</span></div>
-                <div class="task-field"><span class="task-label">Tokens</span><span id="taskTokens" class="task-value">—</span></div>
-            </div>
-        </div>
-
-        <!-- CHAT AREA -->
-        <section id="chatArea" class="chat-area">
-            <div id="welcomeScreen" class="welcome-screen">
-                <svg class="welcome-logo" width="72" height="72" viewBox="0 0 100 100" fill="none">
-                    <polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="none" stroke="#c8cdd6" stroke-width="2"/>
-                    <polygon points="50,10 86,31 86,69 50,90 14,69 14,31" fill="none" stroke="#d8dce4" stroke-width="1.5"/>
-                    <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <h2>Ask. Route. Execute.</h2>
-                <p>Natural language ServiceNow operations with async execution and visible tool calls.</p>
-                <div class="welcome-chips">
-                    <button class="chip" data-message="Create a P3 incident for payment gateway latency">Create Incident</button>
-                    <button class="chip" data-message="Update INC0010001 with a workaround note">Update Incident</button>
-                    <button class="chip" data-message="Add work note to INC0010001: escalated to network team">Add work note</button>
+            <!-- AGENT TASK CENTER -->
+            <div id="taskCenter" class="task-center">
+                <div class="task-center-header">
+                    <span class="task-center-title">Agent Task Center</span>
+                    <span id="taskStatus" class="task-status ready">Ready</span>
+                </div>
+                <div class="task-center-body">
+                    <div class="task-field"><span class="task-label">Mode</span><span id="taskMode" class="task-value">Normal</span></div>
+                    <div class="task-field"><span class="task-label">Record</span><span id="taskRecord" class="task-value">—</span></div>
+                    <div class="task-field"><span class="task-label">Time</span><span id="taskTime" class="task-value">—</span></div>
+                    <div class="task-field"><span class="task-label">Tools</span><span id="taskTools" class="task-value">—</span></div>
+                    <div class="task-field"><span class="task-label">Tokens</span><span id="taskTokens" class="task-value">—</span></div>
                 </div>
             </div>
-            <div id="messagesContainer" class="messages-container"></div>
-            <div id="typingIndicator" class="typing-indicator hidden">
-                <div class="typing-avatar"><svg width="18" height="18" viewBox="0 0 100 100" fill="none"><path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                <div class="typing-bubble"><div class="typing-dots"><span></span><span></span><span></span></div><span class="typing-text">Agent is thinking...</span></div>
-            </div>
-        </section>
 
-        <!-- BOTTOM CONTROLS -->
-        <footer class="input-area">
-            <div class="controls-row">
-                <label class="control-check"><input type="checkbox" id="planningModeToggle"><span class="check-dot"></span> Planning Mode</label>
-                <label class="control-check"><input type="checkbox" id="notifyToggle"><span class="check-dot"></span> Notify me when done</label>
-            </div>
-            <div class="input-wrapper">
-                <div class="input-icon"><svg width="20" height="20" viewBox="0 0 100 100" fill="none"><path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                <textarea id="messageInput" class="message-input" placeholder="Ask about incidents, CIs, changes, dependencies..." rows="1"></textarea>
-                <button id="sendBtn" class="send-btn" disabled aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
-            </div>
-        </footer>
-    </main>
+            <!-- CHAT CARD -->
+            <section class="ksx-chat">
+                <div id="chatArea" class="ksx-messages">
+                    <!-- WELCOME SCREEN -->
+                    <div id="welcomeScreen" class="ksx-empty">
+                        <div class="ksx-empty-logo"><img src="keenstack_ai_logo.svg" alt="KeenStack AI"></div>
+                        <h2>Ask. Route. Execute.</h2>
+                        <p>Natural language ServiceNow operations with async execution and visible tool calls.</p>
+                        <div class="ksx-prompts">
+                            <button type="button" class="chip" data-message="Create a P3 incident for Payment Gateway latency. Set category to software, impact 2, urgency 2.">Create incident</button>
+                            <button type="button" class="chip" data-message="Update incident INC0010006. Set impact to 1 and urgency to 2.">Update incident</button>
+                            <button type="button" class="chip" data-message="Add work note to incident INC0010006: Payment latency is being investigated by the application support team.">Add work note</button>
+                        </div>
+                    </div>
+
+                    <!-- MESSAGES CONTAINER -->
+                    <div id="messagesContainer" class="messages-container"></div>
+
+                    <!-- TYPING INDICATOR -->
+                    <div id="typingIndicator" class="ksx-row assistant hidden">
+                        <div class="ksx-avatar assistant"><img class="ksx-agent-logo-avatar" src="keenstack_ai_logo.svg" alt="KeenStack AI"></div>
+                        <div class="ksx-bubble assistant">
+                            <div class="ksx-meta">KeenStack AI Agent</div>
+                            <div class="ksx-thinking"><span></span><span></span><span></span><em>Processing through ServiceNow</em></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- INPUT FOOTER -->
+                <footer class="ksx-input">
+                    <div class="ksx-mode-bar">
+                        <label class="ksx-mode-pill"><input type="checkbox" id="planningModeToggle"><span>Planning Mode</span></label>
+                        <label class="ksx-mode-pill"><input type="checkbox" id="notifyToggle"><span>Notify me when done</span></label>
+                    </div>
+                    <textarea id="messageInput" placeholder="Ask about incidents, CIs, changes, dependencies..." rows="1"></textarea>
+                    <button type="button" id="sendBtn" disabled>Send</button>
+                </footer>
+            </section>
+        </main>
+    </div>
 
     <div id="toastContainer" class="toast-container"></div>
     <script src="app.js"></script>
