@@ -228,7 +228,7 @@
     function renderMessage(msg) {
         const row = document.createElement('div'); row.className = 'message-row ' + msg.role;
         const avatar = document.createElement('div'); avatar.className = 'msg-avatar';
-        avatar.innerHTML = msg.role === 'agent' ? '<svg width="16" height="16" viewBox="0 0 100 100" fill="none"><path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '⚡';
+        avatar.innerHTML = msg.role === 'agent' ? '<img class="ksx-agent-logo-avatar" src="keenstack_ai_logo.svg?v=1777277449429" alt="KeenStack AI">' : '<span>👤</span>';
         const body = document.createElement('div'); body.className = 'msg-body';
         const bubble = document.createElement('div'); bubble.className = 'msg-bubble'; bubble.innerHTML = formatText(msg.text);
         body.appendChild(bubble);
