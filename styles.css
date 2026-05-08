@@ -28,19 +28,6 @@ html, body { height: 100%; width: 100%; font-family: "Sora", system-ui, sans-ser
 .ksx-settings-btn { width: 38px; height: 38px; border-radius: 999px; border: 1px solid #ddd7cd; background: #fff; font-size: 16px; cursor: pointer; display: grid; place-items: center; }
 .ksx-settings-btn:hover { background: #f4f1eb; }
 
-/* TASK CENTER */
-.task-center { margin-bottom: 12px; padding: 10px 14px; background: #fff; border: 1px solid #ddd7cd; border-radius: 14px; flex-shrink: 0; }
-.task-center-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.task-center-title { font-size: 10px; font-weight: 800; color: #687080; text-transform: uppercase; letter-spacing: 0.1em; }
-.task-status { font-size: 10px; font-weight: 800; padding: 3px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.05em; }
-.task-status.ready { background: #dff5ef; color: #278f7d; }
-.task-status.processing, .task-status.executing, .task-status.planning { background: #fef3c7; color: #d97706; }
-.task-status.complete { background: #dbeafe; color: #2563eb; }
-.task-status.error { background: #fef2f2; color: #dc2626; }
-.task-center-body { display: flex; gap: 14px; flex-wrap: wrap; }
-.task-field { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; }
-.task-label { color: #8a94a3; }
-.task-value { color: #1d2430; }
 
 /* CHAT CARD */
 .ksx-chat { flex: 1; min-height: 0; background: #fff; border: 1px solid #ddd7cd; border-radius: 22px; display: flex; flex-direction: column; overflow: hidden; }

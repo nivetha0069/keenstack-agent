@@ -16,8 +16,7 @@
     const state = {
         sessionId: null, conversationId: null, messages: [],
         planningMode: false, notifyEnabled: false, polling: false,
-        pollTimer: null, pollStart: 0, pendingPlan: null,
-        pendingOriginalRequest: null, history: [], teamsMode: false,
+        currentPendingPlan: null, history: [], teamsMode: false,
         notifiedConversations: new Set(),
     };
 
@@ -28,8 +27,7 @@
         ['chatArea','messagesContainer','welcomeScreen','typingIndicator','messageInput',
          'sendBtn','planningModeToggle','notifyToggle','connectionStatus','historyDrawer',
          'historyList','historyToggleBtn','historyCloseBtn','newChatBtn','clearHistoryBtn',
-         'overlay','toastContainer','secretModal','secretInput','secretSaveBtn','settingsBtn',
-         'taskCenter','taskStatus','taskMode','taskRecord','taskTime','taskTools','taskTokens'
+         'overlay','toastContainer','secretModal','secretInput','secretSaveBtn','settingsBtn'
         ].forEach(id => { dom[id] = $('#' + id); });
     }
 
@@ -73,15 +71,14 @@
         bindEvents();
         initTeams();
         renderHistory();
-        updateTaskCenter({ status: 'Ready' });
     }
 
     function bindEvents() {
         dom.sendBtn.addEventListener('click', handleSend);
         dom.messageInput.addEventListener('input', handleInputChange);
         dom.messageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (dom.messageInput.value.trim()) handleSend(); } });
-        dom.planningModeToggle.addEventListener('change', () => { state.planningMode = dom.planningModeToggle.checked; updateTaskCenter({ mode: state.planningMode ? 'Planning' : (state.notifyEnabled ? 'Notify enabled' : 'Normal') }); });
-        dom.notifyToggle.addEventListener('change', () => { state.notifyEnabled = dom.notifyToggle.checked; if (state.notifyEnabled && Notification.permission === 'default') Notification.requestPermission(); updateTaskCenter({ mode: state.notifyEnabled ? 'Notify enabled' : (state.planningMode ? 'Planning' : 'Normal') }); });
+        dom.planningModeToggle.addEventListener('change', () => { state.planningMode = dom.planningModeToggle.checked; });
+        dom.notifyToggle.addEventListener('change', () => { state.notifyEnabled = dom.notifyToggle.checked; if (state.notifyEnabled && Notification.permission === 'default') Notification.requestPermission(); });
         dom.historyToggleBtn.addEventListener('click', () => toggleDrawer(true));
         dom.historyCloseBtn.addEventListener('click', () => toggleDrawer(false));
         dom.overlay.addEventListener('click', () => toggleDrawer(false));
@@ -116,9 +113,9 @@
     async function handleSend() {
         let text = dom.messageInput.value.trim();
         if (!text || state.polling) return;
-        // Clear pending plan on new non-execute message
-        state.pendingPlan = null;
-        state.pendingOriginalRequest = null;
+        
+        // Clear pending plan on new normal message
+        state.currentPendingPlan = null;
 
         addMessage('user', text);
         dom.messageInput.value = ''; dom.messageInput.style.height = 'auto'; dom.sendBtn.disabled = true;
@@ -127,9 +124,7 @@
         // Wrap with planning instructions if planning mode ON and not read-only
         let apiMessage = text;
         if (state.planningMode && !isReadOnly(text)) { apiMessage = wrapPlanningMessage(text); }
-        state.pendingOriginalRequest = text;
 
-        updateTaskCenter({ status: 'Processing', lastAction: text.substring(0, 60) });
         setStatus('processing', 'Sending...');
 
         try {
@@ -137,55 +132,69 @@
             const res = await apiPost('/message', body);
             if (res && res.result && res.result.conversation_id) {
                 state.conversationId = res.result.conversation_id;
-                startPolling();
+                startPolling(text); // Pass original text to startPolling
             } else { throw new Error('No conversation_id returned'); }
-        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Failed to send.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
+        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Failed to send.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); }
     }
 
     // EXECUTE PLAN
     async function executePlan() {
-        if (!state.pendingPlan || !state.pendingOriginalRequest) return;
-        const execMsg = buildExecuteMessage(state.pendingOriginalRequest, state.pendingPlan);
+        if (!state.currentPendingPlan) {
+            showToast('No pending plan to execute.', 'error');
+            return;
+        }
+        
+        const execMsg = buildExecuteMessage(state.currentPendingPlan.originalUserRequest, state.currentPendingPlan.assistantPlanText);
         addMessage('user', '▶ Execute Plan');
         showTyping(true);
-        updateTaskCenter({ status: 'Executing' });
         setStatus('processing', 'Executing...');
-        state.pendingPlan = null;
+        
+        // Clear pending plan after Execute is clicked
+        const originalReq = state.currentPendingPlan.originalUserRequest;
+        state.currentPendingPlan = null;
+        
         try {
             const body = { message: execMsg, user_email: CONFIG.USER_EMAIL, session_id: state.sessionId, source: CONFIG.SOURCE };
             const res = await apiPost('/message', body);
-            if (res && res.result && res.result.conversation_id) { state.conversationId = res.result.conversation_id; startPolling(); }
+            if (res && res.result && res.result.conversation_id) { state.conversationId = res.result.conversation_id; startPolling(originalReq); }
             else { throw new Error('No conversation_id'); }
-        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Execution failed.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
+        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Execution failed.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); }
     }
 
     // POLLING
-    function startPolling() { state.polling = true; state.pollStart = Date.now(); setStatus('processing', 'Agent thinking...'); poll(); }
-    async function poll() {
+    function startPolling(originalReq) { state.polling = true; state.pollStart = Date.now(); setStatus('processing', 'Agent thinking...'); poll(originalReq); }
+    async function poll(originalReq) {
         if (!state.polling) return;
-        if (Date.now() - state.pollStart > CONFIG.POLL_TIMEOUT) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Request timed out.'); setStatus('error', 'Timeout'); updateTaskCenter({ status: 'Error' }); return; }
+        if (Date.now() - state.pollStart > CONFIG.POLL_TIMEOUT) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Request timed out.'); setStatus('error', 'Timeout'); return; }
         try {
             const res = await apiGet('/status?conversation_id=' + encodeURIComponent(state.conversationId));
             const d = res.result || res;
-            if (d.status === 'complete' || d.status === 'completed') { state.polling = false; showTyping(false); handleResponse(d); setStatus('ready', 'Online'); }
-            else if (d.status === 'error') { state.polling = false; showTyping(false); addMessage('agent', '⚠️ ' + (d.error_message || 'Agent error.')); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
-            else { state.pollTimer = setTimeout(poll, CONFIG.POLL_INTERVAL); }
-        } catch (err) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Polling error.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
+            if (d.status === 'complete' || d.status === 'completed') { state.polling = false; showTyping(false); handleResponse(d, originalReq); setStatus('ready', 'Online'); }
+            else if (d.status === 'error') { state.polling = false; showTyping(false); addMessage('agent', '⚠️ ' + (d.error_message || 'Agent error.')); setStatus('error', 'Error'); }
+            else { state.pollTimer = setTimeout(() => poll(originalReq), CONFIG.POLL_INTERVAL); }
+        } catch (err) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Polling error.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); }
     }
 
     // HANDLE RESPONSE
-    function handleResponse(d) {
+    function handleResponse(d, originalReq) {
         const text = d.agent_response || 'No response.';
         const parsed = parseResponseData(d.response_data);
         const toolCalls = parseToolCalls(d.tool_calls, parsed);
         const metrics = buildMetrics(d, parsed);
-        const recordNum = extractRecord(text);
         const showExec = isActionablePlan(text);
 
-        if (showExec) { state.pendingPlan = text; } else { state.pendingPlan = null; }
+        if (showExec) {
+            state.currentPendingPlan = {
+                originalUserRequest: originalReq,
+                assistantPlanText: text,
+                conversationId: state.conversationId,
+                timestamp: Date.now()
+            };
+        } else {
+            state.currentPendingPlan = null;
+        }
 
         addMessage('agent', text, { metrics, toolCalls, showExecute: showExec });
-        updateTaskCenter({ status: 'Complete', record: recordNum, time: metrics.time, tools: metrics.toolCount, tokens: metrics.totalTokens });
 
         // Notifications
         if (state.notifyEnabled && !state.notifiedConversations.has(state.conversationId)) {
@@ -294,16 +303,6 @@
     function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
     function formatTime(d) { if (!(d instanceof Date)) d = new Date(d); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 
-    // TASK CENTER
-    function updateTaskCenter(updates) {
-        if (updates.status) { dom.taskStatus.textContent = updates.status; dom.taskStatus.className = 'task-status ' + updates.status.toLowerCase(); }
-        if (updates.mode) dom.taskMode.textContent = updates.mode;
-        if (updates.record) dom.taskRecord.textContent = updates.record;
-        if (updates.time) dom.taskTime.textContent = updates.time;
-        if (updates.tools) dom.taskTools.textContent = updates.tools;
-        if (updates.tokens) dom.taskTokens.textContent = updates.tokens;
-    }
-
     // UI HELPERS
     function hideWelcome() { if (dom.welcomeScreen) dom.welcomeScreen.style.display = 'none'; }
     function showTyping(show) { dom.typingIndicator.classList.toggle('hidden', !show); if (show) scrollToBottom(); }
@@ -339,8 +338,8 @@
         dom.historyList.innerHTML = state.history.map((h, i) => '<div class="history-item' + (state.conversationId === h.id ? ' active' : '') + '" data-idx="' + i + '"><div class="history-item-title">' + esc(h.title) + '</div><div class="history-item-date">' + new Date(h.updated).toLocaleDateString() + '</div></div>').join('');
         dom.historyList.querySelectorAll('.history-item').forEach(item => { item.addEventListener('click', () => loadChat(parseInt(item.dataset.idx))); });
     }
-    function loadChat(idx) { const e = state.history[idx]; if (!e) return; state.conversationId = e.id; state.messages = []; state.pendingPlan = null; dom.messagesContainer.innerHTML = ''; hideWelcome(); e.messages.forEach(m => addMessage(m.role, m.text)); toggleDrawer(false); }
-    function startNewChat() { saveCurrentChat(); state.conversationId = null; state.messages = []; state.pendingPlan = null; state.pendingOriginalRequest = null; dom.messagesContainer.innerHTML = ''; if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; toggleDrawer(false); updateTaskCenter({ status: 'Ready', record: '—', time: '—', tools: '—', tokens: '—' }); dom.messageInput.focus(); }
+    function loadChat(idx) { const e = state.history[idx]; if (!e) return; state.conversationId = e.id; state.messages = []; state.currentPendingPlan = null; dom.messagesContainer.innerHTML = ''; hideWelcome(); e.messages.forEach(m => addMessage(m.role, m.text)); toggleDrawer(false); }
+    function startNewChat() { saveCurrentChat(); state.conversationId = null; state.messages = []; state.currentPendingPlan = null; dom.messagesContainer.innerHTML = ''; if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; toggleDrawer(false); dom.messageInput.focus(); }
     function clearAllHistory() { if (!confirm('Clear all chat history?')) return; state.history = []; localStorage.removeItem(CONFIG.STORAGE_KEYS.history); renderHistory(); showToast('History cleared', 'success'); }
     function toggleDrawer(open) { dom.historyDrawer.classList.toggle('open', open); dom.overlay.classList.toggle('visible', open); }
 
