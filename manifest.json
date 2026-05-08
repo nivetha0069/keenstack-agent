@@ -1,0 +1,42 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.16/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.16",
+  "version": "1.0.0",
+  "id": "487134ac-9d3f-4471-a3fe-128f87224b39",
+  "developer": {
+    "name": "KeenStack Inc.",
+    "websiteUrl": "https://www.keenstack.com",
+    "privacyUrl": "https://www.keenstack.com/privacy",
+    "termsOfUseUrl": "https://www.keenstack.com/terms"
+  },
+  "name": {
+    "short": "KeenStack AI Agent",
+    "full": "KeenStack AI Agent — ServiceNow Operations Assistant"
+  },
+  "description": {
+    "short": "AI-powered ServiceNow operations agent",
+    "full": "KeenStack AI Agent is an autonomous ServiceNow operations assistant. It can create and manage incidents, change requests, query CMDB dependencies, search knowledge base articles, and execute multi-step operational tasks with planning and approval workflows — all from within Microsoft Teams."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#20C9A0",
+  "staticTabs": [
+    {
+      "entityId": "keenAgent",
+      "name": "AI Agent",
+      "contentUrl": "https://nivetha0069.github.io/keenstack-agent/",
+      "scopes": [
+        "personal"
+      ]
+    }
+  ],
+  "permissions": [
+    "identity"
+  ],
+  "validDomains": [
+    "YOUR_GITHUB_USERNAME.github.io",
+    "ven08793.service-now.com"
+  ]
+}
