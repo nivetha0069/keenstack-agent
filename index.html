@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KeenStack AI Agent</title>
-    <meta name="description" content="AI-powered ServiceNow operations agent — chat, plan, execute from Microsoft Teams.">
+    <meta name="description" content="AI-powered ServiceNow operations agent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -12,139 +12,120 @@
     <script src="https://res.cdn.office.net/teams-js/2.0.0/js/MicrosoftTeams.min.js"></script>
 </head>
 <body>
-    <!-- ============================================================ -->
-    <!-- HISTORY DRAWER (slides from left)                            -->
-    <!-- ============================================================ -->
-    <aside id="historyDrawer" class="history-drawer" aria-label="Conversation history">
+    <!-- HISTORY DRAWER -->
+    <aside id="historyDrawer" class="history-drawer">
         <div class="history-header">
             <h2>History</h2>
-            <button id="historyCloseBtn" class="icon-btn" aria-label="Close history" title="Close history">
+            <button id="historyCloseBtn" class="icon-btn" aria-label="Close history">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
         </div>
-        <div id="historyList" class="history-list">
-            <!-- Populated by JS -->
-        </div>
+        <div id="historyList" class="history-list"></div>
         <button id="newChatBtn" class="new-chat-btn">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             New Chat
         </button>
     </aside>
-
-    <!-- ============================================================ -->
-    <!-- OVERLAY (for drawer)                                         -->
-    <!-- ============================================================ -->
     <div id="overlay" class="overlay"></div>
 
-    <!-- ============================================================ -->
-    <!-- MAIN APP CONTAINER                                           -->
-    <!-- ============================================================ -->
+    <!-- MAIN APP -->
     <main class="app-container">
-        <!-- ======================================================== -->
-        <!-- HEADER                                                    -->
-        <!-- ======================================================== -->
+        <!-- HEADER -->
         <header class="app-header">
             <div class="header-left">
-                <button id="historyToggleBtn" class="icon-btn" aria-label="Open history" title="Chat history">
+                <button id="historyToggleBtn" class="icon-btn" aria-label="Chat history">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                 </button>
                 <div class="header-brand">
-                    <div class="brand-icon">K</div>
+                    <!-- KeenStack Hexagonal Logo SVG -->
+                    <svg class="brand-logo" width="36" height="36" viewBox="0 0 100 100" fill="none">
+                        <polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="none" stroke="#c8cdd6" stroke-width="2"/>
+                        <polygon points="50,10 86,31 86,69 50,90 14,69 14,31" fill="none" stroke="#d8dce4" stroke-width="1.5"/>
+                        <polygon points="50,18 79,35 79,65 50,82 21,65 21,35" fill="none" stroke="#e2e6ec" stroke-width="1.2"/>
+                        <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
                     <div class="brand-text">
-                        <h1>KeenStack AI Agent</h1>
-                        <span class="brand-subtitle">ServiceNow Operations Assistant</span>
+                        <span class="brand-label">KEENSTACK AI</span>
+                        <h1>ServiceNow Operations Agent</h1>
                     </div>
                 </div>
             </div>
             <div class="header-right">
-                <!-- Planning Mode Toggle -->
-                <div class="toggle-group" title="Planning Mode: Agent shows plan for approval before executing">
-                    <label class="toggle-label" for="planningModeToggle">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                        Plan
-                    </label>
-                    <label class="toggle-switch">
-                        <input type="checkbox" id="planningModeToggle">
-                        <span class="toggle-slider"></span>
-                    </label>
+                <div class="status-pill">
+                    <span class="status-dot green"></span>
+                    <span>NowLLM</span>
                 </div>
-                <!-- Notify Me Toggle -->
-                <div class="toggle-group" title="Notify me when agent completes async tasks">
-                    <label class="toggle-label" for="notifyToggle">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                        Notify
-                    </label>
-                    <label class="toggle-switch">
-                        <input type="checkbox" id="notifyToggle">
-                        <span class="toggle-slider"></span>
-                    </label>
-                </div>
-                <!-- Connection Status -->
-                <div id="connectionStatus" class="connection-status" title="Connection status">
-                    <span class="status-dot"></span>
-                    <span class="status-text">Ready</span>
+                <div id="connectionStatus" class="status-pill">
+                    <span class="status-dot green"></span>
+                    <span class="status-text">Online</span>
                 </div>
             </div>
         </header>
 
-        <!-- ======================================================== -->
-        <!-- CHAT AREA                                                 -->
-        <!-- ======================================================== -->
-        <section id="chatArea" class="chat-area" aria-label="Chat messages">
-            <!-- Welcome Screen (shown when no messages) -->
+        <!-- CHAT AREA -->
+        <section id="chatArea" class="chat-area">
+            <!-- Welcome Screen -->
             <div id="welcomeScreen" class="welcome-screen">
-                <div class="welcome-icon">
-                    <div class="welcome-k">K</div>
-                    <div class="welcome-glow"></div>
-                </div>
-                <h2>KeenStack AI Agent</h2>
-                <p>Your autonomous ServiceNow operations assistant.</p>
+                <svg class="welcome-logo" width="80" height="80" viewBox="0 0 100 100" fill="none">
+                    <polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="none" stroke="#c8cdd6" stroke-width="2"/>
+                    <polygon points="50,10 86,31 86,69 50,90 14,69 14,31" fill="none" stroke="#d8dce4" stroke-width="1.5"/>
+                    <polygon points="50,18 79,35 79,65 50,82 21,65 21,35" fill="none" stroke="#e2e6ec" stroke-width="1.2"/>
+                    <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <h2>Ask. Route. Execute.</h2>
+                <p>Natural language ServiceNow operations with async execution and visible tool calls.</p>
                 <div class="welcome-chips">
-                    <button class="chip" data-message="Create a P3 incident for payment gateway latency">🎫 Create Incident</button>
-                    <button class="chip" data-message="What depends on payment gateway in CMDB?">🔗 CMDB Dependencies</button>
-                    <button class="chip" data-message="Search KB for password reset procedures">📚 Search KB</button>
-                    <button class="chip" data-message="Show my open incidents">📋 My Incidents</button>
+                    <button class="chip" data-message="Create a P3 incident for payment gateway latency">Create Incident</button>
+                    <button class="chip" data-message="Update INC0010001 with a workaround note">Update Incident</button>
+                    <button class="chip" data-message="Add work note to INC0010001: escalated to network team">Add work note</button>
                 </div>
             </div>
-
-            <!-- Messages Container -->
+            <!-- Messages -->
             <div id="messagesContainer" class="messages-container"></div>
-
-            <!-- Typing Indicator -->
+            <!-- Typing -->
             <div id="typingIndicator" class="typing-indicator hidden">
-                <div class="typing-avatar">K</div>
+                <div class="typing-avatar">
+                    <svg width="20" height="20" viewBox="0 0 100 100" fill="none">
+                        <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
                 <div class="typing-bubble">
-                    <div class="typing-dots">
-                        <span></span><span></span><span></span>
-                    </div>
+                    <div class="typing-dots"><span></span><span></span><span></span></div>
                     <span class="typing-text">Agent is thinking...</span>
                 </div>
             </div>
         </section>
 
-        <!-- ======================================================== -->
-        <!-- INPUT AREA                                                -->
-        <!-- ======================================================== -->
+        <!-- BOTTOM CONTROLS -->
         <footer class="input-area">
-            <div class="input-wrapper">
-                <textarea id="messageInput" class="message-input" placeholder="Ask the agent anything..." rows="1" aria-label="Type your message"></textarea>
-                <button id="sendBtn" class="send-btn" aria-label="Send message" title="Send message" disabled>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                </button>
-            </div>
-            <div class="input-footer">
-                <span class="input-hint">Press Enter to send · Shift+Enter for new line</span>
-                <span id="planningBadge" class="planning-badge hidden">
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
+            <div class="controls-row">
+                <label class="control-check">
+                    <input type="checkbox" id="planningModeToggle">
+                    <span class="check-dot"></span>
                     Planning Mode
-                </span>
+                </label>
+                <label class="control-check">
+                    <input type="checkbox" id="notifyToggle">
+                    <span class="check-dot"></span>
+                    Notify me when done
+                </label>
+            </div>
+            <div class="input-wrapper">
+                <div class="input-icon">
+                    <svg width="20" height="20" viewBox="0 0 100 100" fill="none">
+                        <path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <textarea id="messageInput" class="message-input" placeholder="Ask about incidents, CIs, changes, dependencies..." rows="1"></textarea>
+                <button id="uploadCsvBtn" class="upload-btn">Upload CSV</button>
+                <button id="sendBtn" class="send-btn" disabled aria-label="Send">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                </button>
             </div>
         </footer>
     </main>
 
-    <!-- ============================================================ -->
-    <!-- NOTIFICATION TOAST                                            -->
-    <!-- ============================================================ -->
+    <!-- TOAST -->
     <div id="toastContainer" class="toast-container"></div>
 
     <script src="app.js"></script>

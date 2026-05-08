@@ -14,9 +14,8 @@
         POLL_INTERVAL: 2000,
         POLL_MAX: 150,       // max polls (~5 min)
         SECRET_HEADER: 'X-Bot-Secret',
-        SECRET_VALUE: '',    // Set via setSecret() or prompt
+        SECRET_VALUE: 'ksbot_afbc6d373b2c0f1c5a55122c95e45a43_1778058960717',  // POC: hardcoded shared secret
         STORAGE_KEY: 'keenstack_history',
-        SECRET_STORAGE: 'keenstack_secret',
     };
 
     // ============================================================
@@ -51,7 +50,6 @@
         dom.sendBtn = $('#sendBtn');
         dom.planningToggle = $('#planningModeToggle');
         dom.notifyToggle = $('#notifyToggle');
-        dom.planningBadge = $('#planningBadge');
         dom.connectionStatus = $('#connectionStatus');
         dom.historyDrawer = $('#historyDrawer');
         dom.historyList = $('#historyList');
@@ -67,7 +65,6 @@
     // ============================================================
     function init() {
         cacheDom();
-        loadSecret();
         loadHistory();
         bindEvents();
         initTeams();
@@ -75,22 +72,7 @@
         dom.messageInput.focus();
     }
 
-    // ============================================================
-    // SECRET MANAGEMENT (POC)
-    // ============================================================
-    function loadSecret() {
-        const saved = localStorage.getItem(CONFIG.SECRET_STORAGE);
-        if (saved) { CONFIG.SECRET_VALUE = saved; return; }
-        promptSecret();
-    }
-
-    function promptSecret() {
-        const val = prompt('Enter the KeenStack Bot API secret:');
-        if (val && val.trim()) {
-            CONFIG.SECRET_VALUE = val.trim();
-            localStorage.setItem(CONFIG.SECRET_STORAGE, CONFIG.SECRET_VALUE);
-        }
-    }
+    // Secret is hardcoded in CONFIG above (POC only)
 
     // ============================================================
     // EVENTS
@@ -134,7 +116,6 @@
 
     function handlePlanningToggle() {
         state.planningMode = dom.planningToggle.checked;
-        dom.planningBadge.classList.toggle('hidden', !state.planningMode);
     }
 
     function handleNotifyToggle() {
@@ -407,8 +388,10 @@
     }
 
     function setStatus(type, text) {
-        dom.connectionStatus.className = 'connection-status ' + type;
-        dom.connectionStatus.querySelector('.status-text').textContent = text;
+        const dot = dom.connectionStatus.querySelector('.status-dot');
+        const label = dom.connectionStatus.querySelector('.status-text');
+        dot.className = 'status-dot ' + (type === 'error' ? 'red' : type === 'processing' ? 'yellow' : 'green');
+        label.textContent = text;
     }
 
     function showToast(msg, type = '') {
