@@ -1,556 +1,374 @@
-/* ============================================================
-   KeenStack AI Agent — App Logic
-   Standalone chat frontend → ServiceNow REST API
-   ============================================================ */
-
+/* KeenStack AI Agent — Corrected Frontend Logic */
 (function () {
     'use strict';
 
-    // ============================================================
-    // CONFIG
-    // ============================================================
+    // CONFIG — NO SECRETS HERE. Secret entered via modal.
     const CONFIG = {
         API_BASE: 'https://ven08793.service-now.com/api/kest/keen_ai_bot',
         POLL_INTERVAL: 2000,
-        POLL_MAX: 150,       // max polls (~5 min)
-        SECRET_HEADER: 'X-Bot-Secret',
-        SECRET_VALUE: 'ksbot_afbc6d373b2c0f1c5a55122c95e45a43_1778058960717',  // POC: hardcoded shared secret
-        STORAGE_KEY: 'keenstack_history',
+        POLL_TIMEOUT: 90000,
+        SECRET_HEADER: 'x-keen-bot-secret', // CORRECT header name
+        USER_EMAIL: 'nivetha.s@keenstack.com',
+        SOURCE: 'teams_tab',
+        STORAGE_KEYS: { secret: 'ks_secret', history: 'ks_history', session: 'ks_session' },
     };
 
-    // ============================================================
-    // STATE
-    // ============================================================
     const state = {
-        conversationId: null,
-        messages: [],
-        planningMode: false,
-        notifyEnabled: false,
-        polling: false,
-        pollTimer: null,
-        pollCount: 0,
-        pendingPlan: null,
-        history: [],
-        activeHistoryIdx: -1,
-        teamsMode: false,
+        sessionId: null, conversationId: null, messages: [],
+        planningMode: false, notifyEnabled: false, polling: false,
+        pollTimer: null, pollStart: 0, pendingPlan: null,
+        pendingOriginalRequest: null, history: [], teamsMode: false,
+        notifiedConversations: new Set(),
     };
 
-    // ============================================================
-    // DOM REFS
-    // ============================================================
-    const $ = (sel) => document.querySelector(sel);
+    const $ = (s) => document.querySelector(s);
     const dom = {};
 
     function cacheDom() {
-        dom.chatArea = $('#chatArea');
-        dom.messagesContainer = $('#messagesContainer');
-        dom.welcomeScreen = $('#welcomeScreen');
-        dom.typingIndicator = $('#typingIndicator');
-        dom.messageInput = $('#messageInput');
-        dom.sendBtn = $('#sendBtn');
-        dom.planningToggle = $('#planningModeToggle');
-        dom.notifyToggle = $('#notifyToggle');
-        dom.connectionStatus = $('#connectionStatus');
-        dom.historyDrawer = $('#historyDrawer');
-        dom.historyList = $('#historyList');
-        dom.historyToggleBtn = $('#historyToggleBtn');
-        dom.historyCloseBtn = $('#historyCloseBtn');
-        dom.newChatBtn = $('#newChatBtn');
-        dom.overlay = $('#overlay');
-        dom.toastContainer = $('#toastContainer');
+        ['chatArea','messagesContainer','welcomeScreen','typingIndicator','messageInput',
+         'sendBtn','planningModeToggle','notifyToggle','connectionStatus','historyDrawer',
+         'historyList','historyToggleBtn','historyCloseBtn','newChatBtn','clearHistoryBtn',
+         'overlay','toastContainer','secretModal','secretInput','secretSaveBtn','settingsBtn',
+         'taskCenter','taskStatus','taskMode','taskRecord','taskTime','taskTools','taskTokens'
+        ].forEach(id => { dom[id] = $('#' + id); });
     }
 
-    // ============================================================
+    // SESSION ID — stable UUID in localStorage
+    function initSession() {
+        state.sessionId = localStorage.getItem(CONFIG.STORAGE_KEYS.session);
+        if (!state.sessionId) {
+            state.sessionId = crypto.randomUUID ? crypto.randomUUID() : 'ses-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+            localStorage.setItem(CONFIG.STORAGE_KEYS.session, state.sessionId);
+        }
+    }
+
+    // SECRET MODAL — never hardcoded
+    function checkSecret() {
+        const saved = localStorage.getItem(CONFIG.STORAGE_KEYS.secret);
+        if (saved) { dom.secretModal.style.display = 'none'; return; }
+        dom.secretModal.style.display = 'flex';
+    }
+    function getSecret() { return localStorage.getItem(CONFIG.STORAGE_KEYS.secret) || ''; }
+    function resetSecret() {
+        if (confirm('Clear stored secret? You will need to re-enter it.')) {
+            localStorage.removeItem(CONFIG.STORAGE_KEYS.secret);
+            dom.secretModal.style.display = 'flex';
+            dom.secretInput.value = '';
+        }
+    }
+    function saveSecret() {
+        const v = dom.secretInput.value.trim();
+        if (!v) return;
+        localStorage.setItem(CONFIG.STORAGE_KEYS.secret, v);
+        dom.secretModal.style.display = 'none';
+        dom.messageInput.focus();
+    }
+
     // INIT
-    // ============================================================
     function init() {
         cacheDom();
+        initSession();
+        checkSecret();
         loadHistory();
         bindEvents();
         initTeams();
         renderHistory();
-        dom.messageInput.focus();
+        updateTaskCenter({ status: 'Ready' });
     }
 
-    // Secret is hardcoded in CONFIG above (POC only)
-
-    // ============================================================
-    // EVENTS
-    // ============================================================
     function bindEvents() {
         dom.sendBtn.addEventListener('click', handleSend);
         dom.messageInput.addEventListener('input', handleInputChange);
-        dom.messageInput.addEventListener('keydown', handleInputKey);
-        dom.planningToggle.addEventListener('change', handlePlanningToggle);
-        dom.notifyToggle.addEventListener('change', handleNotifyToggle);
+        dom.messageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (dom.messageInput.value.trim()) handleSend(); } });
+        dom.planningModeToggle.addEventListener('change', () => { state.planningMode = dom.planningModeToggle.checked; updateTaskCenter({ mode: state.planningMode ? 'Planning' : (state.notifyEnabled ? 'Notify enabled' : 'Normal') }); });
+        dom.notifyToggle.addEventListener('change', () => { state.notifyEnabled = dom.notifyToggle.checked; if (state.notifyEnabled && Notification.permission === 'default') Notification.requestPermission(); updateTaskCenter({ mode: state.notifyEnabled ? 'Notify enabled' : (state.planningMode ? 'Planning' : 'Normal') }); });
         dom.historyToggleBtn.addEventListener('click', () => toggleDrawer(true));
         dom.historyCloseBtn.addEventListener('click', () => toggleDrawer(false));
         dom.overlay.addEventListener('click', () => toggleDrawer(false));
         dom.newChatBtn.addEventListener('click', startNewChat);
-        document.querySelectorAll('.chip').forEach(chip => {
-            chip.addEventListener('click', () => {
-                dom.messageInput.value = chip.dataset.message;
-                handleInputChange();
-                handleSend();
-            });
-        });
+        dom.clearHistoryBtn.addEventListener('click', clearAllHistory);
+        dom.secretSaveBtn.addEventListener('click', saveSecret);
+        dom.secretInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSecret(); });
+        dom.settingsBtn.addEventListener('click', resetSecret);
+        document.querySelectorAll('.chip').forEach(c => { c.addEventListener('click', () => { dom.messageInput.value = c.dataset.message; handleInputChange(); handleSend(); }); });
     }
 
-    function handleInputChange() {
-        const hasText = dom.messageInput.value.trim().length > 0;
-        dom.sendBtn.disabled = !hasText;
-        autoResizeInput();
+    function handleInputChange() { dom.sendBtn.disabled = !dom.messageInput.value.trim(); dom.messageInput.style.height = 'auto'; dom.messageInput.style.height = Math.min(dom.messageInput.scrollHeight, 120) + 'px'; }
+
+    // PLANNING MODE — wrap message text (server doesn't use planning_mode field)
+    function wrapPlanningMessage(text) {
+        return 'PLANNING MODE:\nDo not execute any write actions.\nDo not create, update, delete, close, resolve, or modify any ServiceNow record.\nReturn a clear step-by-step execution plan only.\nClassify each step as READ-ONLY, WRITE ACTION, or NEEDS APPROVAL.\nMention risks, required approvals, and expected output.\n\nUser request:\n' + text;
     }
 
-    function handleInputKey(e) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (dom.messageInput.value.trim()) handleSend();
-        }
+    // READ-ONLY detection — don't force planning for these
+    const READ_ONLY_PATTERNS = [/search\s+kb/i, /find\s+(knowledge|kb)/i, /show\s+(active|open|my)/i, /list\s+(active|open|my)/i, /what\s+depends/i, /lookup\s+ci/i, /get\s+incident/i, /analyze\s+depend/i, /summarize/i];
+    function isReadOnly(text) { return READ_ONLY_PATTERNS.some(p => p.test(text)); }
+
+    // EXECUTE PLAN detection
+    const PLAN_INDICATORS = [/draft change details/i, /draft incident details/i, /details i need to update/i, /click execute/i, /reply execute/i];
+    function isActionablePlan(text) { return PLAN_INDICATORS.some(p => p.test(text)); }
+
+    function buildExecuteMessage(originalReq, planText) {
+        return 'APPROVED PLANNING EXECUTION REQUEST:\nThe user approved the generated plan/details and clicked EXECUTE.\nExecute the task using the approved details below.\nDo not ask for an incident number unless the approved task is specifically an incident update.\nIf this is a change request, create the change request using the draft change details below.\n\nOriginal user request:\n' + originalReq + '\n\nApproved generated plan/details:\n' + planText;
     }
 
-    function autoResizeInput() {
-        dom.messageInput.style.height = 'auto';
-        dom.messageInput.style.height = Math.min(dom.messageInput.scrollHeight, 120) + 'px';
-    }
-
-    function handlePlanningToggle() {
-        state.planningMode = dom.planningToggle.checked;
-    }
-
-    function handleNotifyToggle() {
-        state.notifyEnabled = dom.notifyToggle.checked;
-        if (state.notifyEnabled && Notification.permission === 'default') {
-            Notification.requestPermission();
-        }
-    }
-
-    // ============================================================
-    // SEND MESSAGE
-    // ============================================================
+    // SEND
     async function handleSend() {
-        const text = dom.messageInput.value.trim();
+        let text = dom.messageInput.value.trim();
         if (!text || state.polling) return;
+        // Clear pending plan on new non-execute message
+        state.pendingPlan = null;
+        state.pendingOriginalRequest = null;
 
         addMessage('user', text);
-        dom.messageInput.value = '';
-        dom.messageInput.style.height = 'auto';
-        dom.sendBtn.disabled = true;
-        hideWelcome();
-        showTyping(true);
+        dom.messageInput.value = ''; dom.messageInput.style.height = 'auto'; dom.sendBtn.disabled = true;
+        hideWelcome(); showTyping(true);
+
+        // Wrap with planning instructions if planning mode ON and not read-only
+        let apiMessage = text;
+        if (state.planningMode && !isReadOnly(text)) { apiMessage = wrapPlanningMessage(text); }
+        state.pendingOriginalRequest = text;
+
+        updateTaskCenter({ status: 'Processing', lastAction: text.substring(0, 60) });
         setStatus('processing', 'Sending...');
 
         try {
-            const payload = {
-                message: text,
-                planning_mode: state.planningMode,
-            };
-            if (state.conversationId) payload.conversation_id = state.conversationId;
-
-            const res = await apiPost('/message', payload);
+            const body = { message: apiMessage, user_email: CONFIG.USER_EMAIL, session_id: state.sessionId, source: CONFIG.SOURCE };
+            const res = await apiPost('/message', body);
             if (res && res.result && res.result.conversation_id) {
                 state.conversationId = res.result.conversation_id;
                 startPolling();
-            } else {
-                throw new Error('No conversation_id returned');
-            }
-        } catch (err) {
-            showTyping(false);
-            addMessage('agent', '⚠️ Failed to send message. Check your connection and API secret.\n\n`' + (err.message || err) + '`');
-            setStatus('error', 'Error');
-        }
+            } else { throw new Error('No conversation_id returned'); }
+        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Failed to send.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
     }
 
-    // ============================================================
     // EXECUTE PLAN
-    // ============================================================
-    async function executePlan(planId) {
-        const btn = document.querySelector(`[data-plan-id="${planId}"]`);
-        if (btn) { btn.disabled = true; btn.textContent = 'Executing...'; }
-
+    async function executePlan() {
+        if (!state.pendingPlan || !state.pendingOriginalRequest) return;
+        const execMsg = buildExecuteMessage(state.pendingOriginalRequest, state.pendingPlan);
+        addMessage('user', '▶ Execute Plan');
         showTyping(true);
-        setStatus('processing', 'Executing plan...');
-
+        updateTaskCenter({ status: 'Executing' });
+        setStatus('processing', 'Executing...');
+        state.pendingPlan = null;
         try {
-            const payload = {
-                message: '__execute_plan__',
-                conversation_id: state.conversationId,
-                execute_plan: true,
-            };
-            const res = await apiPost('/message', payload);
-            if (res && res.result && res.result.conversation_id) {
-                state.conversationId = res.result.conversation_id;
-                startPolling();
-            } else {
-                throw new Error('No conversation_id returned for plan execution');
-            }
-        } catch (err) {
-            showTyping(false);
-            addMessage('agent', '⚠️ Plan execution failed.\n\n`' + (err.message || err) + '`');
-            setStatus('error', 'Error');
-            if (btn) { btn.disabled = false; btn.textContent = '▶ Execute Plan'; }
-        }
+            const body = { message: execMsg, user_email: CONFIG.USER_EMAIL, session_id: state.sessionId, source: CONFIG.SOURCE };
+            const res = await apiPost('/message', body);
+            if (res && res.result && res.result.conversation_id) { state.conversationId = res.result.conversation_id; startPolling(); }
+            else { throw new Error('No conversation_id'); }
+        } catch (err) { showTyping(false); addMessage('agent', '⚠️ Execution failed.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
     }
 
-    // ============================================================
     // POLLING
-    // ============================================================
-    function startPolling() {
-        state.polling = true;
-        state.pollCount = 0;
-        setStatus('processing', 'Agent thinking...');
-        poll();
-    }
-
+    function startPolling() { state.polling = true; state.pollStart = Date.now(); setStatus('processing', 'Agent thinking...'); poll(); }
     async function poll() {
         if (!state.polling) return;
-        state.pollCount++;
-
-        if (state.pollCount > CONFIG.POLL_MAX) {
-            state.polling = false;
-            showTyping(false);
-            addMessage('agent', '⚠️ Request timed out after ' + Math.round(CONFIG.POLL_MAX * CONFIG.POLL_INTERVAL / 1000) + 's. The agent may still be processing.');
-            setStatus('error', 'Timeout');
-            return;
-        }
-
+        if (Date.now() - state.pollStart > CONFIG.POLL_TIMEOUT) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Request timed out.'); setStatus('error', 'Timeout'); updateTaskCenter({ status: 'Error' }); return; }
         try {
             const res = await apiGet('/status?conversation_id=' + encodeURIComponent(state.conversationId));
-            const data = res.result || res;
-
-            if (data.status === 'complete' || data.status === 'completed' || data.agent_response) {
-                state.polling = false;
-                showTyping(false);
-                handleAgentResponse(data);
-                setStatus('ready', 'Ready');
-            } else {
-                const statusText = data.status || 'processing';
-                setStatus('processing', capitalize(statusText) + '...');
-                state.pollTimer = setTimeout(poll, CONFIG.POLL_INTERVAL);
-            }
-        } catch (err) {
-            state.polling = false;
-            showTyping(false);
-            addMessage('agent', '⚠️ Polling error.\n\n`' + (err.message || err) + '`');
-            setStatus('error', 'Error');
-        }
+            const d = res.result || res;
+            if (d.status === 'complete' || d.status === 'completed') { state.polling = false; showTyping(false); handleResponse(d); setStatus('ready', 'Online'); }
+            else if (d.status === 'error') { state.polling = false; showTyping(false); addMessage('agent', '⚠️ ' + (d.error_message || 'Agent error.')); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
+            else { state.pollTimer = setTimeout(poll, CONFIG.POLL_INTERVAL); }
+        } catch (err) { state.polling = false; showTyping(false); addMessage('agent', '⚠️ Polling error.\n`' + (err.message || err) + '`'); setStatus('error', 'Error'); updateTaskCenter({ status: 'Error' }); }
     }
 
-    // ============================================================
-    // HANDLE AGENT RESPONSE
-    // ============================================================
-    function handleAgentResponse(data) {
-        const responseText = data.agent_response || data.response || data.message || 'No response received.';
-        const metrics = extractMetrics(data);
-        const plan = data.plan || data.proposed_plan || null;
-        const msgId = 'msg-' + Date.now();
+    // HANDLE RESPONSE
+    function handleResponse(d) {
+        const text = d.agent_response || 'No response.';
+        const parsed = parseResponseData(d.response_data);
+        const toolCalls = parseToolCalls(d.tool_calls, parsed);
+        const metrics = buildMetrics(d, parsed);
+        const recordNum = extractRecord(text);
+        const showExec = isActionablePlan(text);
 
-        addMessage('agent', responseText, { metrics, plan, msgId });
+        if (showExec) { state.pendingPlan = text; } else { state.pendingPlan = null; }
 
-        if (state.notifyEnabled) sendNotification('KeenStack AI Agent', truncate(responseText, 100));
+        addMessage('agent', text, { metrics, toolCalls, showExecute: showExec });
+        updateTaskCenter({ status: 'Complete', record: recordNum, time: metrics.time, tools: metrics.toolCount, tokens: metrics.totalTokens });
+
+        // Notifications
+        if (state.notifyEnabled && !state.notifiedConversations.has(state.conversationId)) {
+            state.notifiedConversations.add(state.conversationId);
+            fireNotification(text);
+        }
         saveCurrentChat();
     }
 
-    function extractMetrics(data) {
-        const m = {};
-        if (data.tokens_used || data.total_tokens) m.tokens = data.tokens_used || data.total_tokens;
-        if (data.tools_called || data.tool_count) m.tools = data.tools_called || data.tool_count;
-        if (data.execution_time || data.elapsed_time) m.time = data.execution_time || data.elapsed_time;
-        if (data.iterations) m.iterations = data.iterations;
-        if (data.model) m.model = data.model;
-        return Object.keys(m).length ? m : null;
+    function parseResponseData(rd) {
+        if (!rd) return {};
+        if (typeof rd === 'string') { try { return JSON.parse(rd); } catch (e) { return {}; } }
+        return rd;
     }
+    function parseToolCalls(tc, parsed) {
+        let calls = tc || (parsed && parsed.toolCalls) || null;
+        if (typeof calls === 'string') { try { calls = JSON.parse(calls); } catch (e) { return null; } }
+        return calls;
+    }
+    function buildMetrics(d, parsed) {
+        const ts = (parsed && parsed.tokenStats) || {};
+        return {
+            time: d.execution_time_ms ? (d.execution_time_ms / 1000).toFixed(1) + 's' : null,
+            totalTokens: ts.total_tokens || null,
+            promptTokens: ts.total_prompt_tokens || null,
+            responseTokens: ts.total_response_tokens || null,
+            llmCalls: ts.llm_calls || null,
+            toolsSent: ts.tools_sent || null,
+            toolCount: Array.isArray(d.tool_calls) ? d.tool_calls.length : null,
+        };
+    }
+    function extractRecord(text) { const m = text.match(/(INC\d{7,}|CHG\d{7,})/); return m ? m[1] : null; }
 
-    // ============================================================
-    // MESSAGE RENDERING
-    // ============================================================
+    // RENDER MESSAGE
     function addMessage(role, text, opts = {}) {
-        const msg = { role, text, time: new Date(), ...opts };
-        state.messages.push(msg);
-        renderMessage(msg);
+        state.messages.push({ role, text, time: new Date(), ...opts });
+        renderMessage({ role, text, time: new Date(), ...opts });
         scrollToBottom();
     }
-
     function renderMessage(msg) {
-        const row = document.createElement('div');
-        row.className = 'message-row ' + msg.role;
-
-        const avatar = document.createElement('div');
-        avatar.className = 'msg-avatar';
-        avatar.textContent = msg.role === 'agent' ? 'K' : '⚡';
-
-        const body = document.createElement('div');
-        body.className = 'msg-body';
-
-        const bubble = document.createElement('div');
-        bubble.className = 'msg-bubble';
-        bubble.innerHTML = formatText(msg.text);
-
+        const row = document.createElement('div'); row.className = 'message-row ' + msg.role;
+        const avatar = document.createElement('div'); avatar.className = 'msg-avatar';
+        avatar.innerHTML = msg.role === 'agent' ? '<svg width="16" height="16" viewBox="0 0 100 100" fill="none"><path d="M58,30 L35,50 L58,70" fill="none" stroke="#20C9A0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '⚡';
+        const body = document.createElement('div'); body.className = 'msg-body';
+        const bubble = document.createElement('div'); bubble.className = 'msg-bubble'; bubble.innerHTML = formatText(msg.text);
         body.appendChild(bubble);
 
-        // Plan block
-        if (msg.plan) {
-            const planBlock = document.createElement('div');
-            planBlock.className = 'plan-block';
-            const planId = msg.msgId || 'plan-' + Date.now();
-            planBlock.innerHTML =
-                '<div class="plan-header"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Proposed Plan</div>' +
-                '<div class="plan-content">' + formatText(typeof msg.plan === 'string' ? msg.plan : JSON.stringify(msg.plan, null, 2)) + '</div>' +
-                '<button class="execute-plan-btn" data-plan-id="' + planId + '">▶ Execute Plan</button>';
-            body.appendChild(planBlock);
-            setTimeout(() => {
-                const btn = planBlock.querySelector('.execute-plan-btn');
-                if (btn) btn.addEventListener('click', () => executePlan(planId));
-            }, 0);
+        // Tool calls (collapsible)
+        if (msg.toolCalls && Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0) {
+            const details = document.createElement('details'); details.className = 'tool-calls-section';
+            details.innerHTML = '<summary>🔧 Tool Calls (' + msg.toolCalls.length + ')</summary><div class="tool-calls-body">' +
+                msg.toolCalls.map(tc => '<div class="tool-call-item"><strong>' + esc(tc.tool || tc.name || 'tool') + '</strong>' + (tc.params ? '<pre>' + esc(typeof tc.params === 'string' ? tc.params : JSON.stringify(tc.params, null, 2)) + '</pre>' : '') + '</div>').join('') + '</div>';
+            body.appendChild(details);
         }
 
         // Metrics
         if (msg.metrics) {
-            const bar = document.createElement('div');
-            bar.className = 'metrics-bar';
+            const bar = document.createElement('div'); bar.className = 'metrics-bar';
             const m = msg.metrics;
-            if (m.tokens) bar.innerHTML += metricHTML('⚡', m.tokens + ' tokens');
-            if (m.tools) bar.innerHTML += metricHTML('🔧', m.tools + ' tools');
-            if (m.time) bar.innerHTML += metricHTML('⏱', m.time);
-            if (m.iterations) bar.innerHTML += metricHTML('🔄', m.iterations + ' iters');
-            if (m.model) bar.innerHTML += metricHTML('🤖', m.model);
+            if (m.time) bar.innerHTML += pill('⏱', m.time);
+            if (m.totalTokens) bar.innerHTML += pill('⚡', m.totalTokens + ' tok');
+            if (m.toolCount) bar.innerHTML += pill('🔧', m.toolCount + ' tools');
+            if (m.llmCalls) bar.innerHTML += pill('🤖', m.llmCalls + ' LLM');
             body.appendChild(bar);
         }
 
-        // Meta (timestamp)
-        const meta = document.createElement('div');
-        meta.className = 'msg-meta';
-        meta.textContent = formatTime(msg.time);
-        body.appendChild(meta);
-
-        // Feedback (agent only)
-        if (msg.role === 'agent' && msg.text.indexOf('⚠️') !== 0) {
-            const fb = document.createElement('div');
-            fb.className = 'feedback-row';
-            fb.innerHTML =
-                '<button class="feedback-btn" data-fb="up" title="Good response">👍</button>' +
-                '<button class="feedback-btn" data-fb="down" title="Bad response">👎</button>';
-            fb.querySelectorAll('.feedback-btn').forEach(btn => {
-                btn.addEventListener('click', function () {
-                    fb.querySelectorAll('.feedback-btn').forEach(b => b.classList.remove('selected'));
-                    this.classList.add('selected');
-                    showToast(this.dataset.fb === 'up' ? 'Thanks for the feedback!' : 'Sorry about that. We\'ll improve.', 'success');
-                });
-            });
-            body.appendChild(fb);
+        // Execute Plan button
+        if (msg.showExecute) {
+            const btn = document.createElement('button'); btn.className = 'execute-plan-btn'; btn.textContent = '▶ Execute Plan';
+            btn.addEventListener('click', () => { btn.disabled = true; btn.textContent = 'Executing...'; executePlan(); });
+            body.appendChild(btn);
         }
 
-        row.appendChild(avatar);
-        row.appendChild(body);
-        dom.messagesContainer.appendChild(row);
+        // Timestamp
+        const meta = document.createElement('div'); meta.className = 'msg-meta'; meta.textContent = formatTime(msg.time);
+        body.appendChild(meta);
+
+        // Feedback (agent only, not errors)
+        if (msg.role === 'agent' && !msg.text.startsWith('⚠️')) {
+            const fb = document.createElement('div'); fb.className = 'feedback-row';
+            fb.innerHTML = '<button class="feedback-btn" data-fb="up" title="Good">👍</button><button class="feedback-btn" data-fb="down" title="Bad">👎</button>';
+            fb.querySelectorAll('.feedback-btn').forEach(b => { b.addEventListener('click', function() {
+                fb.querySelectorAll('.feedback-btn').forEach(x => x.classList.remove('selected'));
+                this.classList.add('selected');
+                // TODO: Send feedback to ServiceNow when feedback API endpoint is implemented
+                showToast(this.dataset.fb === 'up' ? 'Thanks!' : "We'll improve.", 'success');
+            }); });
+            body.appendChild(fb);
+        }
+        row.appendChild(avatar); row.appendChild(body); dom.messagesContainer.appendChild(row);
     }
 
-    function metricHTML(icon, text) {
-        return '<span class="metric-item">' + icon + ' ' + text + '</span>';
-    }
+    function pill(icon, text) { return '<span class="metric-item">' + icon + ' ' + text + '</span>'; }
 
     function formatText(text) {
         if (!text) return '';
-        let s = escapeHTML(text);
-        // Code blocks
+        let s = esc(text);
         s = s.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
         s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-        // Bold / italic
         s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-        s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
-        // Line breaks
+        s = s.replace(/^\s*(\d+)\.\s+(.+)$/gm, '<div class="list-item"><span class="list-num">$1.</span> $2</div>');
+        s = s.replace(/^\s*[-•]\s+(.+)$/gm, '<div class="list-item">• $1</div>');
         s = s.replace(/\n/g, '<br>');
         return s;
     }
+    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    function formatTime(d) { if (!(d instanceof Date)) d = new Date(d); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 
-    function escapeHTML(s) {
-        const d = document.createElement('div');
-        d.textContent = s;
-        return d.innerHTML;
+    // TASK CENTER
+    function updateTaskCenter(updates) {
+        if (updates.status) { dom.taskStatus.textContent = updates.status; dom.taskStatus.className = 'task-status ' + updates.status.toLowerCase(); }
+        if (updates.mode) dom.taskMode.textContent = updates.mode;
+        if (updates.record) dom.taskRecord.textContent = updates.record;
+        if (updates.time) dom.taskTime.textContent = updates.time;
+        if (updates.tools) dom.taskTools.textContent = updates.tools;
+        if (updates.tokens) dom.taskTokens.textContent = updates.tokens;
     }
 
-    // ============================================================
     // UI HELPERS
-    // ============================================================
-    function hideWelcome() {
-        if (dom.welcomeScreen) dom.welcomeScreen.style.display = 'none';
-    }
-
-    function showTyping(show) {
-        dom.typingIndicator.classList.toggle('hidden', !show);
-        if (show) scrollToBottom();
-    }
-
-    function scrollToBottom() {
-        requestAnimationFrame(() => {
-            dom.chatArea.scrollTop = dom.chatArea.scrollHeight;
-        });
-    }
-
+    function hideWelcome() { if (dom.welcomeScreen) dom.welcomeScreen.style.display = 'none'; }
+    function showTyping(show) { dom.typingIndicator.classList.toggle('hidden', !show); if (show) scrollToBottom(); }
+    function scrollToBottom() { requestAnimationFrame(() => { dom.chatArea.scrollTop = dom.chatArea.scrollHeight; }); }
     function setStatus(type, text) {
         const dot = dom.connectionStatus.querySelector('.status-dot');
-        const label = dom.connectionStatus.querySelector('.status-text');
         dot.className = 'status-dot ' + (type === 'error' ? 'red' : type === 'processing' ? 'yellow' : 'green');
-        label.textContent = text;
+        dom.connectionStatus.querySelector('.status-text').textContent = text;
+    }
+    function showToast(msg, type) { const t = document.createElement('div'); t.className = 'toast ' + (type||''); t.textContent = msg; dom.toastContainer.appendChild(t); setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3500); }
+
+    // NOTIFICATIONS
+    function fireNotification(text) {
+        showToast('Task complete!', 'success');
+        if (Notification.permission === 'granted') { new Notification('KeenStack AI task complete', { body: text.substring(0, 120), icon: 'color.png' }); }
     }
 
-    function showToast(msg, type = '') {
-        const t = document.createElement('div');
-        t.className = 'toast ' + type;
-        t.textContent = msg;
-        dom.toastContainer.appendChild(t);
-        setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3500);
-    }
-
-    function formatTime(d) {
-        if (!(d instanceof Date)) d = new Date(d);
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
-
-    function truncate(s, n) { return s.length > n ? s.substring(0, n) + '...' : s; }
-    function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-
-    // ============================================================
     // HISTORY
-    // ============================================================
-    function loadHistory() {
-        try {
-            state.history = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY) || '[]');
-        } catch (e) { state.history = []; }
-    }
-
+    function loadHistory() { try { state.history = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEYS.history) || '[]'); } catch (e) { state.history = []; } }
     function saveCurrentChat() {
-        if (state.messages.length === 0) return;
-        const firstUserMsg = state.messages.find(m => m.role === 'user');
-        const title = firstUserMsg ? truncate(firstUserMsg.text, 50) : 'Untitled';
-        const entry = {
-            id: state.conversationId || 'local-' + Date.now(),
-            title,
-            messages: state.messages.map(m => ({ role: m.role, text: m.text, time: m.time })),
-            updated: new Date().toISOString(),
-        };
-
+        if (!state.messages.length) return;
+        const first = state.messages.find(m => m.role === 'user');
+        const entry = { id: state.conversationId || 'local-' + Date.now(), title: first ? first.text.substring(0, 50) : 'Untitled', messages: state.messages.map(m => ({ role: m.role, text: m.text, time: m.time })), updated: new Date().toISOString(), session_id: state.sessionId };
         const idx = state.history.findIndex(h => h.id === entry.id);
-        if (idx >= 0) { state.history[idx] = entry; }
-        else { state.history.unshift(entry); }
-
+        if (idx >= 0) state.history[idx] = entry; else state.history.unshift(entry);
         if (state.history.length > 50) state.history = state.history.slice(0, 50);
-        localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state.history));
+        localStorage.setItem(CONFIG.STORAGE_KEYS.history, JSON.stringify(state.history));
         renderHistory();
     }
-
     function renderHistory() {
         if (!dom.historyList) return;
-        if (state.history.length === 0) {
-            dom.historyList.innerHTML = '<div class="history-empty">No conversations yet</div>';
-            return;
-        }
-        dom.historyList.innerHTML = state.history.map((h, i) =>
-            '<div class="history-item' + (state.conversationId === h.id ? ' active' : '') + '" data-idx="' + i + '">' +
-            '<div class="history-item-title">' + escapeHTML(h.title) + '</div>' +
-            '<div class="history-item-date">' + new Date(h.updated).toLocaleDateString() + '</div>' +
-            '</div>'
-        ).join('');
-        dom.historyList.querySelectorAll('.history-item').forEach(item => {
-            item.addEventListener('click', () => loadChat(parseInt(item.dataset.idx)));
-        });
+        if (!state.history.length) { dom.historyList.innerHTML = '<div class="history-empty">No conversations yet</div>'; return; }
+        dom.historyList.innerHTML = state.history.map((h, i) => '<div class="history-item' + (state.conversationId === h.id ? ' active' : '') + '" data-idx="' + i + '"><div class="history-item-title">' + esc(h.title) + '</div><div class="history-item-date">' + new Date(h.updated).toLocaleDateString() + '</div></div>').join('');
+        dom.historyList.querySelectorAll('.history-item').forEach(item => { item.addEventListener('click', () => loadChat(parseInt(item.dataset.idx))); });
     }
+    function loadChat(idx) { const e = state.history[idx]; if (!e) return; state.conversationId = e.id; state.messages = []; state.pendingPlan = null; dom.messagesContainer.innerHTML = ''; hideWelcome(); e.messages.forEach(m => addMessage(m.role, m.text)); toggleDrawer(false); }
+    function startNewChat() { saveCurrentChat(); state.conversationId = null; state.messages = []; state.pendingPlan = null; state.pendingOriginalRequest = null; dom.messagesContainer.innerHTML = ''; if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; toggleDrawer(false); updateTaskCenter({ status: 'Ready', record: '—', time: '—', tools: '—', tokens: '—' }); dom.messageInput.focus(); }
+    function clearAllHistory() { if (!confirm('Clear all chat history?')) return; state.history = []; localStorage.removeItem(CONFIG.STORAGE_KEYS.history); renderHistory(); showToast('History cleared', 'success'); }
+    function toggleDrawer(open) { dom.historyDrawer.classList.toggle('open', open); dom.overlay.classList.toggle('visible', open); }
 
-    function loadChat(idx) {
-        const entry = state.history[idx];
-        if (!entry) return;
-        state.conversationId = entry.id;
-        state.messages = [];
-        dom.messagesContainer.innerHTML = '';
-        hideWelcome();
-        entry.messages.forEach(m => addMessage(m.role, m.text));
-        toggleDrawer(false);
-    }
-
-    function startNewChat() {
-        saveCurrentChat();
-        state.conversationId = null;
-        state.messages = [];
-        state.pendingPlan = null;
-        dom.messagesContainer.innerHTML = '';
-        if (dom.welcomeScreen) dom.welcomeScreen.style.display = '';
-        toggleDrawer(false);
-        dom.messageInput.focus();
-    }
-
-    function toggleDrawer(open) {
-        dom.historyDrawer.classList.toggle('open', open);
-        dom.overlay.classList.toggle('visible', open);
-    }
-
-    // ============================================================
-    // NOTIFICATIONS
-    // ============================================================
-    function sendNotification(title, body) {
-        if (!state.notifyEnabled) return;
-        if (Notification.permission === 'granted') {
-            new Notification(title, { body, icon: 'color.png' });
-        }
-    }
-
-    // ============================================================
-    // API CLIENT
-    // ============================================================
+    // API CLIENT — uses x-keen-bot-secret header
     async function apiPost(path, body) {
-        const resp = await fetch(CONFIG.API_BASE + path, {
-            method: 'POST',
-            headers: buildHeaders(),
-            body: JSON.stringify(body),
-        });
-        if (!resp.ok) throw new Error('API ' + resp.status + ': ' + resp.statusText);
-        return resp.json();
+        const r = await fetch(CONFIG.API_BASE + path, { method: 'POST', headers: buildHeaders(), body: JSON.stringify(body) });
+        if (!r.ok) throw new Error('API ' + r.status + ': ' + r.statusText);
+        return r.json();
     }
-
     async function apiGet(path) {
-        const resp = await fetch(CONFIG.API_BASE + path, {
-            method: 'GET',
-            headers: buildHeaders(),
-        });
-        if (!resp.ok) throw new Error('API ' + resp.status + ': ' + resp.statusText);
-        return resp.json();
+        const r = await fetch(CONFIG.API_BASE + path, { method: 'GET', headers: buildHeaders() });
+        if (!r.ok) throw new Error('API ' + r.status + ': ' + r.statusText);
+        return r.json();
     }
-
     function buildHeaders() {
         const h = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-        if (CONFIG.SECRET_VALUE) h[CONFIG.SECRET_HEADER] = CONFIG.SECRET_VALUE;
+        const secret = getSecret();
+        if (secret) h[CONFIG.SECRET_HEADER] = secret;
+        // PRODUCTION TODO: Replace shared secret with OAuth bearer token
         return h;
     }
 
-    // ============================================================
     // TEAMS SDK
-    // ============================================================
     function initTeams() {
         if (!window.microsoftTeams) return;
-        try {
-            microsoftTeams.app.initialize().then(() => {
-                state.teamsMode = true;
-                return microsoftTeams.app.getContext();
-            }).then(ctx => {
-                const theme = (ctx.app && ctx.app.theme) || 'dark';
-                applyTeamsTheme(theme);
-                microsoftTeams.app.registerOnThemeChangeHandler(applyTeamsTheme);
-                microsoftTeams.app.notifySuccess();
-            }).catch(() => {});
-        } catch (e) {}
+        try { microsoftTeams.app.initialize().then(() => { state.teamsMode = true; return microsoftTeams.app.getContext(); }).then(ctx => { const t = (ctx.app && ctx.app.theme) || 'dark'; document.body.classList.add(t === 'default' ? 'teams-theme-light' : 'teams-theme-' + t); microsoftTeams.app.registerOnThemeChangeHandler(th => { document.body.className = ''; document.body.classList.add(th === 'default' ? 'teams-theme-light' : 'teams-theme-' + th); }); microsoftTeams.app.notifySuccess(); }).catch(() => {}); } catch (e) {}
     }
 
-    function applyTeamsTheme(theme) {
-        document.body.classList.remove('teams-theme-dark', 'teams-theme-light', 'teams-theme-contrast');
-        if (theme === 'default') document.body.classList.add('teams-theme-light');
-        else document.body.classList.add('teams-theme-' + theme);
-    }
-
-    // ============================================================
     // BOOT
-    // ============================================================
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
