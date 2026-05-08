@@ -339,7 +339,18 @@
         dom.historyList.querySelectorAll('.history-item').forEach(item => { item.addEventListener('click', () => loadChat(parseInt(item.dataset.idx))); });
     }
     function loadChat(idx) { const e = state.history[idx]; if (!e) return; state.conversationId = e.id; state.messages = []; state.currentPendingPlan = null; dom.messagesContainer.innerHTML = ''; hideWelcome(); e.messages.forEach(m => addMessage(m.role, m.text)); toggleDrawer(false); }
-    function startNewChat() { saveCurrentChat(); state.conversationId = null; state.messages = []; state.currentPendingPlan = null; dom.messagesContainer.innerHTML = ''; if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; toggleDrawer(false); dom.messageInput.focus(); }
+    function startNewChat() { 
+        saveCurrentChat(); 
+        state.conversationId = null; 
+        state.sessionId = crypto.randomUUID ? crypto.randomUUID() : 'ses-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+        localStorage.setItem(CONFIG.STORAGE_KEYS.session, state.sessionId);
+        state.messages = []; 
+        state.currentPendingPlan = null; 
+        dom.messagesContainer.innerHTML = ''; 
+        if (dom.welcomeScreen) dom.welcomeScreen.style.display = ''; 
+        toggleDrawer(false); 
+        dom.messageInput.focus(); 
+    }
     function clearAllHistory() { if (!confirm('Clear all chat history?')) return; state.history = []; localStorage.removeItem(CONFIG.STORAGE_KEYS.history); renderHistory(); showToast('History cleared', 'success'); }
     function toggleDrawer(open) { dom.historyDrawer.classList.toggle('open', open); dom.overlay.classList.toggle('visible', open); }
 
